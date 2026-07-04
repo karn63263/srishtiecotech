@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="en-IN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Admin Dashboard — Srishti Eco Tech</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,600;9..144,700&family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<script>(function(){var t=localStorage.getItem("srishti-theme");document.documentElement.setAttribute("data-theme",t||"dark");})();</script>
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body>
+
+<header class="site-header">
+  <div class="nav-inner">
+    <a class="brand" href="../index.html">
+      <span class="brand-mark">Srishti Eco Tech</span>
+      <span class="brand-tag">Admin Dashboard</span>
+    </a>
+    <div class="nav-right">
+      <button class="theme-toggle" id="themeToggle" aria-label="Toggle dark or light mode" title="Toggle theme">
+        <span class="knob">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+        </span>
+      </button>
+      <button class="btn btn-ghost" id="logoutBtn" style="padding:9px 16px; font-size:12px;">Log Out</button>
+    </div>
+  </div>
+</header>
+
+<main class="admin-shell">
+  <div class="admin-topbar">
+    <div>
+      <span class="eyebrow">Leads</span>
+      <h1 style="font-size:24px; margin-top:6px;">Contact form submissions</h1>
+    </div>
+    <span style="font-family:'IBM Plex Mono',monospace; font-size:12.5px; color:var(--text-soft);" id="whoami"></span>
+  </div>
+
+  <div class="admin-stats" id="statsRow"></div>
+
+  <div id="tableWrap">
+    <table class="admin-table" id="leadsTable">
+      <thead>
+        <tr>
+          <th>Date</th><th>Name</th><th>Company</th><th>Email / Phone</th><th>Category</th><th>Message</th><th>Status</th><th></th>
+        </tr>
+      </thead>
+      <tbody id="leadsBody"></tbody>
+    </table>
+    <div class="admin-empty" id="emptyState" style="display:none;">No submissions yet — they'll show up here as soon as someone uses the contact form.</div>
+  </div>
+</main>
+
+<script src="../assets/script.js"></script>
+<script>
+(function(){
+  async function checkAuth(){
+    const res = await fetch('/api/auth/me', { credentials:'include' });
+    const data = await res.json();
+    if(!data.authenticated){ window.location.href = './login.html'; return null; }
+    document.getElementById('whoami').textContent = 'Signed in as ' + data.username;
+    return data;
+  }
+
+  function statusBadge(s){
+    const cls = s === 'new' ? 'new' : 'contacted';
+    return '<span class="badge ' + cls + '">' + s + '</span>';
+  }
+
+  function esc(str){
+    return (str || '').replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+  }
+
+  async function loadStats(){
+    const res = await fetch('/api/admin/stats', { credentials:'include' });
+    const s = await res.json();
+    document.getElementById('statsRow').innerHTML = `
+      <div class="admin-stat"><b>${s.total}</b><span>Total Leads</span></div>
+      <div class="admin-stat"><b>${s.newCount}</b><span>New / Unread</span></div>
+      <div class="admin-stat"><b>${s.chatCount}</b><span>Chat Messages Logged</span></div>
+    `;
+  }
+
+  async function loadLeads(){
+    const res = await fetch('/api/contact', { credentials:'include' });
+    const data = await res.json();
+    const body = document.getElementById('leadsBody');
+    const empty = document.getElementById('emptyState');
+    const table = document.getElementById('leadsTable');
+    if(!data.leads || !data.leads.length){
+      table.style.display = 'none';
+      empty.style.display = 'block';
+      return;
+    }
+    table.style.display = 'table';
+    empty.style.display = 'none';
+    body.innerHTML = data.leads.map(l => `
+      <tr data-id="${l.id}">
+        <td>${esc(new Date(l.created_at + 'Z').toLocaleString())}</td>
+        <td>${esc(l.name)}</td>
+        <td>${esc(l.company)}</td>
+        <td>${esc(l.email)}<br><span style="color:var(--text-soft);">${esc(l.phone)}</span></td>
+        <td>${esc(l.category)}</td>
+        <td style="max-width:260px;">${esc(l.message)}</td>
+        <td>${statusBadge(l.status)}</td>
+        <td>
+          <select class="status-select" data-id="${l.id}" style="width:auto; padding:6px 8px; font-size:12px;">
+            <option value="new" ${l.status==='new'?'selected':''}>New</option>
+            <option value="contacted" ${l.status==='contacted'?'selected':''}>Contacted</option>
+            <option value="closed" ${l.status==='closed'?'selected':''}>Closed</option>
+          </select>
+        </td>
+      </tr>
+    `).join('');
+
+    document.querySelectorAll('.status-select').forEach(sel => {
+      sel.addEventListener('change', async () => {
+        await fetch('/api/contact/' + sel.dataset.id + '/status', {
+          method:'PATCH', headers:{'Content-Type':'application/json'}, credentials:'include',
+          body: JSON.stringify({ status: sel.value })
+        });
+        loadLeads();
+      });
+    });
+  }
+
+  document.getElementById('logoutBtn').addEventListener('click', async () => {
+    await fetch('/api/auth/logout', { method:'POST', credentials:'include' });
+    window.location.href = './login.html';
+  });
+
+  (async function init(){
+    const auth = await checkAuth();
+    if(!auth) return;
+    loadStats();
+    loadLeads();
+  })();
+})();
+</script>
+</body>
+</html>
